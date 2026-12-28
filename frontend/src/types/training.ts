@@ -68,6 +68,8 @@ export interface StoredSessionSummary extends RecognitionSummary {
 
 export interface StoredSessionReview extends StoredSessionSummary {
   id: string
+  /** Exact selected symbols at completion. Older reports did not record this. */
+  poolKana?: string[]
   logs: RecognitionLogEntry[]
   breakdown: SessionKanaReview[]
 }

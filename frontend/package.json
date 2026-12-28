@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "build:pages": "tsc -b && VITE_PUBLIC_BASE=/OshiNoGo/ vite build",
+    "test": "node tests/training.mjs --selftest",
     "lint": "eslint .",
     "preview": "vite preview"
   },

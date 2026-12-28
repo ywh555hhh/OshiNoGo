@@ -1,275 +1,197 @@
-import { ChevronLeft, ChevronRight, History, ListChecks } from 'lucide-react'
+import { ArrowRight, ChevronLeft, ChevronRight, History } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 
-import { LogTable } from '@/components/training/LogTable'
-import { Badge } from '@/components/ui/badge'
+import { LogRows } from '@/components/training/LogTable'
+import { ReviewHighlights } from '@/components/training/ReviewHighlights'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { ScrollArea } from '@/components/ui/scroll-area'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { formatDateTime, formatMs, formatPercent } from '@/lib/utils'
+import type { KanaMode } from '@/domain/kana'
+import { reviewInsights, type ReviewInsights } from '@/domain/review'
+import { formatDateTime, formatMs } from '@/lib/utils'
 import type { StoredSessionReview } from '@/types/training'
 
-const LOG_PAGE_SIZE = 50
-
-type ReportTab = 'overview' | 'logs'
-
 interface SessionSummaryDialogProps {
+  mode: KanaMode
   open: boolean
   onOpenChange: (open: boolean) => void
-  summary: StoredSessionReview | null
-  history?: StoredSessionReview[]
+  history: StoredSessionReview[]
+  onRestart?: () => void
 }
 
-export function SessionSummaryDialog({ open, onOpenChange, summary, history = [] }: SessionSummaryDialogProps) {
+export function SessionSummaryDialog({ open, onOpenChange, ...props }: SessionSummaryDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      {open && summary ? <SessionSummaryDialogContent key={summary.id} summary={summary} history={history} /> : null}
+      {open && !!props.history.length && <Report {...props} />}
     </Dialog>
   )
 }
 
-function SessionSummaryDialogContent({ summary, history }: { summary: StoredSessionReview; history: StoredSessionReview[] }) {
-  const titleRef = useRef<HTMLHeadingElement | null>(null)
-  const [selectedReviewId, setSelectedReviewId] = useState<string | null>(null)
-  const [activeTab, setActiveTab] = useState<ReportTab>('overview')
-  const [logPage, setLogPage] = useState(1)
-
-  const selectedReview = useMemo(() => {
-    if (selectedReviewId) {
-      return history.find((item) => item.id === selectedReviewId) ?? summary
-    }
-
-    return summary
-  }, [history, selectedReviewId, summary])
-
-  const visibleHistory = useMemo(() => history.filter((item) => item.id !== summary.id), [history, summary.id])
-  const totalPages = Math.max(1, Math.ceil((selectedReview.logs?.length ?? 0) / LOG_PAGE_SIZE))
-  const safeLogPage = Math.min(logPage, totalPages)
-  const pagedLogs = useMemo(() => {
-    const start = (safeLogPage - 1) * LOG_PAGE_SIZE
-    return (selectedReview.logs ?? []).slice(start, start + LOG_PAGE_SIZE)
-  }, [safeLogPage, selectedReview])
-
-  const selectReview = (reviewId: string | null) => {
-    setSelectedReviewId(reviewId)
-    setActiveTab('overview')
-    setLogPage(1)
-  }
+function Report({ mode, history, onRestart }: Omit<SessionSummaryDialogProps, 'open' | 'onOpenChange'>) {
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const titleRef = useRef<HTMLHeadingElement>(null)
+  const [index, setIndex] = useState(0)
+  const review = history[index] ?? history[0]
+  const insight = useMemo(() => reviewInsights(review), [review])
+  const { summary, seen, poolSize } = insight
+  const { total, correct, accuracy, averageMs } = summary
 
   return (
     <DialogContent
-      className="max-w-6xl"
+      ref={dialogRef}
+      className="block max-w-[46rem] gap-0 overflow-y-auto overscroll-contain rounded-3xl p-0 shadow-xl transition-none sm:w-[calc(100%-2rem)]"
       onOpenAutoFocus={(event) => {
         event.preventDefault()
         titleRef.current?.focus()
       }}
     >
-      <DialogHeader>
-        <DialogTitle ref={titleRef} tabIndex={-1}>
-          训练报告
+      <div className="flex items-center justify-between gap-2 pb-3 pl-4 pr-14 pt-4 sm:pl-6 sm:pr-16">
+        <DialogTitle ref={titleRef} tabIndex={-1} className="shrink-0 text-lg font-semibold outline-none">
+          {mode === 'recognition' ? '认读' : '听写'}报告
         </DialogTitle>
-        <DialogDescription>
-          顶部保留摘要和 Top 项，右侧可切换最近训练；支持查看概览与逐题记录，方便复盘每一组表现。
-        </DialogDescription>
-      </DialogHeader>
+        <DialogDescription className="sr-only">本次训练的错题、反应时间、假名覆盖和逐题记录</DialogDescription>
+        <label className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+          <History aria-hidden className="hidden h-4 w-4 shrink-0 min-[360px]:block" />
+          <select
+            className="h-8 min-w-0 rounded-lg bg-card text-xs sm:text-sm"
+            aria-label="切换历史报告"
+            title={formatDateTime(review.completedAt)}
+            value={index}
+            onChange={(event) => setIndex(Number(event.target.value))}
+          >
+            {history.map((entry, i) => (
+              <option key={entry.id} value={i}>
+                {formatDateTime(entry.completedAt).slice(5)} · {entry.total} 题
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(280px,340px)] xl:grid-cols-[minmax(0,1fr)_320px]">
-        <div className="space-y-4">
-          <div className="rounded-2xl border bg-muted/25 p-4">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground sm:text-sm">
-              <Badge className="bg-primary/10 text-primary">{selectedReview.sessionSize} 题 / 组</Badge>
-              <span>完成时间：{formatDateTime(selectedReview.completedAt)}</span>
-              {selectedReview.id === summary.id ? (
-                <Badge className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">当前查看</Badge>
-              ) : null}
-            </div>
-          </div>
+      <div className="px-4 sm:px-6">
+        <dl className="grid grid-cols-3 divide-x divide-border rounded-2xl bg-muted/65 py-2.5 text-center tabular-nums sm:py-3">
+          <Metric label="准确率" value={`${Number(accuracy.toFixed(1))}%`} />
+          <Metric label="平均反应" value={averageMs ? formatMs(averageMs) : '—'} unit={averageMs ? 'ms' : undefined} />
+          <Metric label="出题覆盖" value={poolSize ? `${seen}/${poolSize}` : seen ? `${seen} 个` : '—'} />
+        </dl>
 
-          <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as ReportTab)}>
-            <TabsList>
-              <TabsTrigger value="overview">概览</TabsTrigger>
-              <TabsTrigger value="logs">逐题记录</TabsTrigger>
-            </TabsList>
-
-            <TabsContent value="overview" className="space-y-4">
-              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-                <SummaryItem label="总题数" value={`${selectedReview.total} 题`} />
-                <SummaryItem label="正确 / 错误" value={`${selectedReview.correct} / ${selectedReview.wrong}`} />
-                <SummaryItem label="准确率" value={formatPercent(selectedReview.accuracy)} />
-                <SummaryItem label="平均反应" value={selectedReview.total ? `${formatMs(selectedReview.averageMs)} ms` : '-'} />
-                <SummaryItem
-                  label="最快 / 最慢"
-                  value={
-                    selectedReview.bestMs != null && selectedReview.worstMs != null
-                      ? `${formatMs(selectedReview.bestMs)} / ${formatMs(selectedReview.worstMs)} ms`
-                      : '-'
-                  }
-                />
-              </div>
-
-              <div className="grid gap-4 lg:grid-cols-2">
-                <SummaryList
-                  title="易错假名"
-                  empty="本组没有明显易错项。"
-                  items={(selectedReview.weakest ?? []).map((item) => `${item.kana} (${item.romaji}) · 正确率 ${formatPercent(item.accuracy)} · 平均 ${formatMs(item.averageMs)} ms`)}
-                />
-                <SummaryList
-                  title="反应最慢"
-                  empty="本组样本太少，暂时看不出最慢项。"
-                  items={(selectedReview.slowest ?? []).map((item) => `${item.kana} (${item.romaji}) · 平均 ${formatMs(item.averageMs)} ms · 共 ${item.total} 题`)}
-                />
-              </div>
-
-              <div className="rounded-2xl border">
-                <div className="flex items-center justify-between gap-3 border-b px-4 py-3">
-                  <div>
-                    <h4 className="text-sm font-semibold">完整统计</h4>
-                    <p className="text-sm text-muted-foreground">下面保留整组 breakdown，可滚动查看全部假名表现。</p>
-                  </div>
-                  <Badge className="bg-secondary text-secondary-foreground">{selectedReview.breakdown?.length ?? 0} 项</Badge>
-                </div>
-                <ScrollArea className="h-[320px]">
-                  <div className="space-y-3 p-4 pr-5">
-                    {selectedReview.breakdown?.length ? (
-                      selectedReview.breakdown.map((item) => (
-                        <div key={`${selectedReview.id}-${item.kana}`} className="rounded-2xl border bg-background/70 p-4">
-                          <div className="flex flex-wrap items-start justify-between gap-3">
-                            <div>
-                              <div className="text-lg font-semibold">{item.kana}</div>
-                              <div className="text-sm text-muted-foreground">{item.romaji}</div>
-                            </div>
-                            <Badge className={item.accuracy >= 100 ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-amber-500/10 text-amber-700 dark:text-amber-300'}>
-                              {formatPercent(item.accuracy)}
-                            </Badge>
-                          </div>
-                          <div className="mt-3 grid gap-2 text-sm text-muted-foreground sm:grid-cols-2 xl:grid-cols-4">
-                            <div>作答：{item.total} 次</div>
-                            <div>正确 / 错误：{item.correct} / {item.wrong}</div>
-                            <div>平均：{formatMs(item.averageMs)} ms</div>
-                            <div>
-                              最快 / 最慢：
-                              {item.bestMs != null && item.worstMs != null
-                                ? `${formatMs(item.bestMs)} / ${formatMs(item.worstMs)} ms`
-                                : '-'}
-                            </div>
-                          </div>
-                        </div>
-                      ))
-                    ) : (
-                      <p className="text-sm text-muted-foreground">当前还没有足够样本生成完整统计。</p>
-                    )}
-                  </div>
-                </ScrollArea>
-              </div>
-
-              <div className="rounded-2xl border border-pink-400/20 bg-pink-400/10 p-4 text-sm leading-6 text-pink-700 dark:text-pink-200">
-                彩蛋提醒：这里分析的是 kana 的瞬时反应，但你脑内如果突然联想到 Kana，也算一种专属 buff。
-              </div>
-            </TabsContent>
-
-            <TabsContent value="logs" className="space-y-4">
-              <div className="flex items-center justify-end gap-2">
-                <Button variant="outline" size="sm" onClick={() => setLogPage(Math.max(1, safeLogPage - 1))} disabled={safeLogPage <= 1}>
-                  <ChevronLeft className="h-4 w-4" />
-                  上一页
-                </Button>
-                <Button variant="outline" size="sm" onClick={() => setLogPage(Math.min(totalPages, safeLogPage + 1))} disabled={safeLogPage >= totalPages}>
-                  下一页
-                  <ChevronRight className="h-4 w-4" />
-                </Button>
-              </div>
-
-              <LogTable
-                logs={pagedLogs}
-                page={safeLogPage}
-                totalPages={totalPages}
-                heading="逐题记录（最新在上）"
-                pageHint="会保留这一组的逐题详情；切换到其他历史报告时，页码会自动重置为第一页。"
-                emptyMessage="这一组还没有逐题记录，可能是旧数据，或当前样本不足。"
-              />
-            </TabsContent>
-          </Tabs>
-        </div>
-
-        <div className="rounded-2xl border bg-muted/20 p-4">
-          <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-            <History className="h-4 w-4" />
-            训练回顾
-          </div>
-          <p className="mt-1 text-sm leading-6 text-muted-foreground">
-            会保留最近完成的若干组，点一条就能切换查看详细报告。
-          </p>
-
-          <div className="mt-4 space-y-3">
-            <Button variant={selectedReview.id === summary.id ? 'default' : 'outline'} className="w-full justify-start" onClick={() => selectReview(summary.id)}>
-              <ListChecks className="h-4 w-4" />
-              当前这组
-            </Button>
-
-            <ScrollArea className="h-[360px] pr-1">
-              <div className="space-y-2">
-                {visibleHistory.length ? (
-                  visibleHistory.map((review) => (
-                    <button
-                      key={review.id}
-                      type="button"
-                      onClick={() => selectReview(review.id)}
-                      className={`w-full rounded-2xl border px-3 py-3 text-left transition ${selectedReview.id === review.id ? 'border-primary bg-primary/5' : 'bg-background hover:bg-muted/50'}`}
-                    >
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="text-sm font-semibold text-foreground">{formatDateTime(review.completedAt)}</div>
-                        <Badge className="bg-secondary text-secondary-foreground">{review.sessionSize} 题</Badge>
-                      </div>
-                      <div className="mt-2 text-sm text-muted-foreground">
-                        准确率 {formatPercent(review.accuracy)} · 平均 {formatMs(review.averageMs)} ms
-                      </div>
-                      <div className="mt-1 text-xs text-muted-foreground">
-                        正确 / 错误：{review.correct} / {review.wrong}
-                      </div>
-                    </button>
-                  ))
-                ) : (
-                  <p className="rounded-2xl border bg-background px-3 py-4 text-sm text-muted-foreground">
-                    还没有历史训练组，先完整做完一组，回顾栏就会积累起来。
-                  </p>
-                )}
-              </div>
-            </ScrollArea>
-          </div>
-        </div>
+        <Tabs
+          key={review.id}
+          defaultValue="focus"
+          onValueChange={() => {
+            if (dialogRef.current) dialogRef.current.scrollTop = 0
+          }}
+        >
+          <TabsList aria-label="报告内容" className="sticky top-0 z-10 mt-1 flex-nowrap gap-0 rounded-none border-b bg-card p-0">
+            {[['focus', '重点复盘'], ['kana', '逐字统计'], ['logs', '逐题记录']].map(([value, title]) => (
+              <TabsTrigger
+                key={value}
+                value={value}
+                className="min-w-0 rounded-none border-0 border-b-2 px-0 py-2.5 text-sm focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:font-semibold data-[state=active]:text-blue-700 dark:data-[state=active]:text-blue-300"
+              >
+                {title}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+          <TabsContent value="focus" className="mt-0">
+            <ReviewHighlights insight={insight} mode={mode} />
+          </TabsContent>
+          <TabsContent value="kana" className="mt-0">
+            <KanaTable insight={insight} />
+          </TabsContent>
+          <TabsContent value="logs" className="mt-0">
+            <ReportLogs review={review} />
+          </TabsContent>
+        </Tabs>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-3 sm:px-6">
+        <span className="text-sm text-muted-foreground">答对 {correct} / {total} 题</span>
+        {onRestart && index === 0 && (
+          <Button onClick={onRestart}>
+            再来一组 <ArrowRight aria-hidden className="h-4 w-4" />
+          </Button>
+        )}
       </div>
     </DialogContent>
   )
 }
 
-function SummaryItem({ label, value }: { label: string; value: string }) {
+function Metric({ label, value, unit }: { label: string; value: string; unit?: string }) {
   return (
-    <div className="rounded-2xl border bg-muted/40 p-4">
-      <div className="text-xs text-muted-foreground">{label}</div>
-      <div className="mt-1 text-base font-semibold">{value}</div>
+    <div>
+      <dt className="text-xs text-muted-foreground sm:text-sm">{label}</dt>
+      <dd className="mt-1 text-lg font-semibold leading-tight tracking-tight sm:text-2xl">
+        {value}{unit && <span className="ml-1 text-xs font-normal tracking-normal sm:text-sm">{unit}</span>}
+      </dd>
     </div>
   )
 }
 
-function SummaryList({ title, items, empty }: { title: string; items: string[]; empty: string }) {
+function ms(value: number | null) {
+  return value ? formatMs(value) : '—'
+}
+
+function KanaTable({ insight }: { insight: ReviewInsights }) {
+  const { summary, items } = insight
+  if (!items.length) return <p className="py-6 text-sm text-muted-foreground">这组没有逐字记录</p>
+  const rows = [...items].sort((a, b) => b.wrong - a.wrong || b.averageMs - a.averageMs)
   return (
-    <div className="rounded-2xl border p-4">
-      <div className="mb-3 flex items-center justify-between">
-        <h4 className="text-sm font-semibold">{title}</h4>
-        <Badge className="bg-secondary text-secondary-foreground">Top 5</Badge>
+    <>
+      <div className="flex flex-wrap justify-between gap-1 py-3 text-xs text-muted-foreground">
+        <span>出过 {rows.length} 个假名 · 含跳过</span>
+        <span>最快 {ms(summary.bestMs)} / 最慢 {ms(summary.worstMs)} ms</span>
       </div>
-      {items.length ? (
-        <ul className="space-y-2 text-sm text-muted-foreground">
-          {items.map((item) => (
-            <li key={item} className="rounded-xl bg-muted/40 px-3 py-2">
-              {item}
-            </li>
+      <table className="w-full text-right text-sm tabular-nums">
+        <thead className="sticky top-[43px] bg-muted text-xs text-muted-foreground">
+          <tr className="[&>th]:py-2.5 [&>th]:font-medium">
+            <th className="pl-1 text-left">假名</th>
+            <th>对 / 总</th>
+            <th>准确率</th>
+            <th>平均 ms</th>
+            <th className="pr-1">最快 / 最慢</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y">
+          {rows.map((row) => (
+            <tr key={row.kana} className="text-xs sm:text-sm [&>td]:py-2.5">
+              <th scope="row" className="pl-1 text-left font-semibold">
+                <span className="mr-1 text-base">{row.kana}</span>
+                <span className="block text-xs font-normal text-muted-foreground sm:inline">{row.romaji}</span>
+              </th>
+              <td>{row.correct}/{row.total}</td>
+              <td>{Number(row.accuracy.toFixed(1))}%</td>
+              <td>{ms(row.averageMs)}</td>
+              <td className="pr-1">{ms(row.bestMs)} / {ms(row.worstMs)}</td>
+            </tr>
           ))}
-        </ul>
-      ) : (
-        <p className="text-sm text-muted-foreground">{empty}</p>
-      )}
+        </tbody>
+      </table>
+      <p className="py-4 text-xs text-muted-foreground">这里分析的是 kana 的瞬时反应，但你脑内如果突然联想到 Kana，也算一种专属 buff。</p>
+    </>
+  )
+}
+
+function ReportLogs({ review }: { review: StoredSessionReview }) {
+  const [page, setPage] = useState(0)
+  const logs = review.logs ?? []
+  if (!logs.length) return <p className="py-6 text-sm text-muted-foreground">这组没有逐题记录</p>
+  const start = page * 50
+  const pages = Math.ceil(logs.length / 50)
+  return (
+    <div className="pb-4">
+      <div className="flex items-center justify-between gap-1 py-2 text-xs text-muted-foreground">
+        <span>最新在上</span>
+        <div className="flex items-center gap-2">
+          <Button variant="ghost" size="sm" aria-label="上一页" disabled={page === 0} onClick={() => setPage(page - 1)}>
+            <ChevronLeft className="h-4 w-4" />
+          </Button>
+          <span>{page + 1} / {pages}</span>
+          <Button variant="ghost" size="sm" aria-label="下一页" disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>
+            <ChevronRight className="h-4 w-4" />
+          </Button>
+        </div>
+      </div>
+      <LogRows logs={logs.slice(start, start + 50)} firstNumber={review.total - start} />
     </div>
   )
 }

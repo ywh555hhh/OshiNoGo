@@ -99,7 +99,7 @@ function StatusItem({
         <div className="mt-2 space-y-1 text-sm text-muted-foreground">
           <div>最近一组：{summary.total} 题</div>
           <div>准确率：{summary.accuracy.toFixed(1)}%</div>
-          <div>平均反应：{Math.round(summary.averageMs)} ms</div>
+          <div>平均反应：{summary.averageMs ? Math.round(summary.averageMs) + ' ms' : '—'}</div>
         </div>
       ) : (
         <p className="mt-2 text-sm text-muted-foreground">{fallback}</p>

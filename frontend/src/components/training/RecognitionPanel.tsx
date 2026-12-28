@@ -1,10 +1,12 @@
-import { AlertTriangle, ChevronLeft, ChevronRight, FileText, Info, Keyboard } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { AlertTriangle, ChevronLeft, ChevronRight, Info, Keyboard } from 'lucide-react'
+import { useMemo } from 'react'
 
 import { TRAINING_HINT_COPY } from '@/content/siteCopy'
+import { AnswerField } from '@/components/training/AnswerField'
 import { KanaFilterBar } from '@/components/training/KanaFilterBar'
 import { LogTable } from '@/components/training/LogTable'
 import { ScriptModeSwitch } from '@/components/training/ScriptModeSwitch'
+import { SessionSizeField } from '@/components/training/SessionSizeField'
 import { SessionSummaryDialog } from '@/components/training/SessionSummaryDialog'
 import { StatsBar } from '@/components/training/StatsBar'
 import { Badge } from '@/components/ui/badge'
@@ -14,7 +16,7 @@ import type { RecognitionPreferences } from '@/hooks/useAppPreferences'
 import { useRecognitionSession } from '@/hooks/useRecognitionSession'
 import { useSpeechCapability } from '@/hooks/useSpeechCapability'
 import type { RecognitionAnswerFeedbackMode } from '@/types/training'
-import { cn, formatDateTime, formatMs, formatPercent } from '@/lib/utils'
+import { cn, formatMs } from '@/lib/utils'
 
 interface RecognitionPanelProps {
   preferences: RecognitionPreferences
@@ -34,63 +36,14 @@ const FEEDBACK_MODE_COPY: Record<RecognitionAnswerFeedbackMode, { label: string;
 
 export function RecognitionPanel({ preferences, onPreferencesChange }: RecognitionPanelProps) {
   const {
-    activeSets,
-    answer,
-    current,
-    feedback,
-    hasSessionReports,
-    lastSessionSummary,
-    latestSessionReview,
-    lifetimeStats,
-    logPage,
-    openLatestReport,
-    pagedLogs,
-    progress,
-    reactionMs,
-    reportOpen,
-    reportSummary,
-    scriptMode,
-    sessionIndex,
-    sessionReviews,
-    sessionSize,
-    stats,
-    statsLabel,
-    submitFeedbackMessage,
-    totalPages,
-    masteryReached,
-    closeReport,
-    setAnswer,
-    setLogPage,
-    setScriptMode,
-    setSessionSize,
-    startNewSession,
-    submitAnswer,
-    skipQuestion,
-    toggleKanaSet,
+    activeSets, current, feedback, finished, lastSessionSummary, lifetimeStats,
+    logPage, pagedLogs, pool, progress, reactionMs, reportOpen, scriptMode, seen,
+    sessionReviews, sessionSize, stats, totalPages, masteryReached,
+    setLogPage, setReportOpen, setScriptMode, setSessionSize,
+    startNewSession, submitAnswer, skipQuestion, toggleKanaSet,
+    sessionIndex, submitFeedbackMessage,
   } = useRecognitionSession({ preferences, onPreferencesChange })
   const { capability, isLimited, isUnsupported } = useSpeechCapability()
-  const [sessionSizeInput, setSessionSizeInput] = useState(String(sessionSize))
-
-  useEffect(() => {
-    setSessionSizeInput(String(sessionSize))
-  }, [sessionSize])
-
-  const inputRef = useRef<HTMLInputElement | null>(null)
-
-  useEffect(() => {
-    inputRef.current?.focus()
-  }, [current])
-
-  const feedbackClassName = useMemo(
-    () =>
-      cn('min-h-6 text-sm', {
-        'text-emerald-600 dark:text-emerald-300': feedback.tone === 'success',
-        'text-rose-600 dark:text-rose-300': feedback.tone === 'error',
-        'text-muted-foreground': feedback.tone === 'info' || feedback.tone === 'idle',
-      }),
-    [feedback.tone],
-  )
-
   const speechHintClassName = useMemo(
     () =>
       cn('rounded-2xl border p-3 text-xs leading-5', {
@@ -199,119 +152,46 @@ export function RecognitionPanel({ preferences, onPreferencesChange }: Recogniti
           <div className="mt-4 text-sm text-muted-foreground">当前反应计时：{formatMs(reactionMs)} ms</div>
         </div>
 
-        <div className="space-y-3">
-          <label htmlFor="rec-input" className="text-sm font-medium text-muted-foreground">
-            罗马音
-          </label>
-          <div className="flex flex-col gap-3 sm:flex-row">
-            <input
-              id="rec-input"
-              ref={inputRef}
-              className="flex h-10 w-full rounded-full border border-input bg-background px-4 py-2 text-sm"
-              placeholder="例如：a / ka / shi"
-              autoComplete="off"
-              value={answer}
-              onChange={(event) => setAnswer(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  event.preventDefault()
-                  submitAnswer()
-                }
-              }}
-            />
-            <Button onClick={submitAnswer}>确认</Button>
-            <Button variant="outline" onClick={skipQuestion}>
-              跳过
-            </Button>
+        {finished ? (
+          <div className="flex items-center justify-center gap-3">
+            <Button variant="outline" onClick={() => setReportOpen(true)}>本组报告</Button>
+            <Button onClick={startNewSession}>再来一组</Button>
           </div>
-          <div className={feedbackClassName} aria-live="polite" role="status">
-            {feedback.message || '输入后按 Enter 提交。'}
-          </div>
-        </div>
+        ) : (
+          <AnswerField
+            key={current?.kana}
+            mode="recognition"
+            feedback={feedback}
+            onSubmit={submitAnswer}
+            onSkip={skipQuestion}
+          />
+        )}
 
         <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_280px]">
           <div className="grid gap-3 rounded-[1.5rem] border bg-muted/20 p-4 sm:grid-cols-2">
             <RecentStat label="累计已答" value={`${lifetimeStats.total}`} />
             <RecentStat
               label="最近一组"
-              value={lastSessionSummary ? `${lastSessionSummary.accuracy.toFixed(1)}% · ${Math.round(lastSessionSummary.averageMs)} ms` : '还没有完整摘要'}
+              value={lastSessionSummary ? `${lastSessionSummary.accuracy.toFixed(1)}% · ${lastSessionSummary.averageMs ? Math.round(lastSessionSummary.averageMs) + ' ms' : '—'}` : '还没有完整摘要'}
             />
           </div>
 
           <div className="space-y-4 rounded-[1.75rem] border bg-background p-4">
-            <div className="space-y-2">
-              <label htmlFor="rec-session-size" className="text-sm font-medium text-muted-foreground">
-                本组题量
-              </label>
-              <input
-                id="rec-session-size"
-                type="number"
-                className="flex h-10 w-full rounded-full border border-input bg-background px-4 py-2 text-sm"
-                min={10}
-                max={500}
-                inputMode="numeric"
-                value={sessionSizeInput}
-                onChange={(event) => {
-                  const value = event.target.value
-                  setSessionSizeInput(value)
+            <SessionSizeField
+              id="rec-session-size"
+              size={preferences.sessionSize}
+              poolSize={pool.length}
+              started={stats.total > 0}
+              onChange={setSessionSize}
+            />
 
-                  const parsed = Number(value)
-                  if (Number.isInteger(parsed) && parsed >= 10 && parsed <= 500) {
-                    setSessionSize(parsed)
-                  }
-                }}
-                onBlur={() => {
-                  const parsed = Number(sessionSizeInput)
-                  if (!Number.isFinite(parsed)) {
-                    setSessionSizeInput(String(sessionSize))
-                    return
-                  }
-
-                  const clamped = Math.min(500, Math.max(10, Math.round(parsed)))
-                  setSessionSize(clamped)
-                  setSessionSizeInput(String(clamped))
-                }}
-              />
-            </div>
-
-            <Button className="w-full" onClick={() => startNewSession(sessionSize)}>
+            <Button className="w-full" onClick={startNewSession}>
               开始新一组
             </Button>
 
-            <div className="rounded-2xl border bg-muted/20 p-4">
-              <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                <FileText className="h-4 w-4" />
-                训练报告
-              </div>
-
-              {hasSessionReports && latestSessionReview ? (
-                <div className="mt-3 space-y-3 text-sm">
-                  <div className="rounded-2xl border bg-background p-3">
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="text-xs text-muted-foreground">最近完成</div>
-                      <Badge className="bg-secondary text-secondary-foreground">{latestSessionReview.sessionSize} 题</Badge>
-                    </div>
-                    <div className="mt-2 font-medium text-foreground">
-                      {formatPercent(latestSessionReview.accuracy)} · 平均 {formatMs(latestSessionReview.averageMs)} ms
-                    </div>
-                    <div className="mt-1 text-xs text-muted-foreground">
-                      正确 / 错误：{latestSessionReview.correct} / {latestSessionReview.wrong}
-                    </div>
-                    <div className="mt-1 text-xs text-muted-foreground">完成时间：{formatDateTime(latestSessionReview.completedAt)}</div>
-                  </div>
-                  <Button variant="outline" className="w-full" onClick={openLatestReport}>
-                    查看训练报告
-                  </Button>
-                </div>
-              ) : (
-                <div className="mt-3 space-y-3">
-                  <p className="text-sm leading-6 text-muted-foreground">完成一整组后可查看最近记录，入口会一直留在这里，方便随时回看。</p>
-                  <Button variant="outline" className="w-full" disabled>
-                    查看训练报告
-                  </Button>
-                </div>
-              )}
-            </div>
+            <Button variant="outline" className="w-full" onClick={() => setReportOpen(true)} disabled={!sessionReviews.length}>
+              查看训练报告
+            </Button>
 
             <div className="rounded-2xl border border-dashed p-4 text-sm leading-6 text-muted-foreground">
               <div className="flex items-center gap-2 font-medium text-foreground">
@@ -331,7 +211,7 @@ export function RecognitionPanel({ preferences, onPreferencesChange }: Recogniti
       <div className="grid gap-4 xl:grid-cols-2">
         <StatsBar
           title="当前组统计"
-          description={statsLabel}
+          coverage={`已出 ${seen} / ${pool.length} 个假名`}
           progress={progress}
           progressLabel={`本组进度：${stats.total}/${sessionSize} 题`}
           accuracy={stats.accuracy}
@@ -342,9 +222,6 @@ export function RecognitionPanel({ preferences, onPreferencesChange }: Recogniti
         />
         <StatsBar
           title="累计统计"
-          description="只保留基础累计指标，不保存无限增长日志。"
-          progress={Math.min((lifetimeStats.total / 1000) * 100, 100)}
-          progressLabel={`累计练习：${lifetimeStats.total} 题`}
           accuracy={lifetimeStats.accuracy}
           averageMs={lifetimeStats.averageMs}
           total={lifetimeStats.total}
@@ -356,7 +233,7 @@ export function RecognitionPanel({ preferences, onPreferencesChange }: Recogniti
         <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <CardTitle>本组答题日志</CardTitle>
-            <CardDescription>记录本组所有题目的对错、输入和反应时间；一页 50 条，卡片内可以直接上下滑动查看。</CardDescription>
+            <CardDescription>最新在上 · 每页 50 题</CardDescription>
           </div>
           <div className="flex items-center gap-2">
             <Button variant="outline" size="sm" onClick={() => setLogPage(Math.max(1, logPage - 1))} disabled={logPage <= 1}>
@@ -370,11 +247,17 @@ export function RecognitionPanel({ preferences, onPreferencesChange }: Recogniti
           </div>
         </CardHeader>
         <CardContent>
-          <LogTable logs={pagedLogs} page={logPage} totalPages={totalPages} emptyMessage="这一组还没有答题记录，先完成几题再回来复盘。" />
+          <LogTable total={stats.total} logs={pagedLogs} page={logPage} totalPages={totalPages} emptyMessage="这一组还没有答题记录，先完成几题再回来复盘。" />
         </CardContent>
       </Card>
 
-      <SessionSummaryDialog open={reportOpen} onOpenChange={(open) => (!open ? closeReport() : undefined)} summary={reportSummary} history={sessionReviews} />
+      <SessionSummaryDialog
+        mode="recognition"
+        open={reportOpen}
+        onOpenChange={setReportOpen}
+        history={sessionReviews}
+        onRestart={finished ? startNewSession : undefined}
+      />
     </div>
   )
 }

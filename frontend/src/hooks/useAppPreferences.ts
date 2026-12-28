@@ -267,6 +267,9 @@ function normalizeSessionReview(value: unknown): StoredSessionReview | null {
 
   return {
     ...summary,
+    poolKana: Array.isArray(candidate.poolKana)
+      ? candidate.poolKana.filter((kana): kana is string => typeof kana === 'string')
+      : undefined,
     id:
       typeof candidate.id === 'string' && candidate.id.trim()
         ? candidate.id

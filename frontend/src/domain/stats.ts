@@ -40,7 +40,7 @@ export function buildSessionBreakdown(logs: RecognitionLogEntry[]): SessionKanaR
       if (entry.ok) {
         existing.correct += 1
       }
-      if (typeof entry.reactionMs === 'number' && Number.isFinite(entry.reactionMs)) {
+      if (isTimed(entry.reactionMs)) {
         existing.times.push(entry.reactionMs)
       }
       continue
@@ -52,7 +52,7 @@ export function buildSessionBreakdown(logs: RecognitionLogEntry[]): SessionKanaR
       total: 1,
       correct: entry.ok ? 1 : 0,
       times:
-        typeof entry.reactionMs === 'number' && Number.isFinite(entry.reactionMs)
+        isTimed(entry.reactionMs)
           ? [entry.reactionMs]
           : [],
     })
@@ -71,15 +71,22 @@ export function buildSessionBreakdown(logs: RecognitionLogEntry[]): SessionKanaR
   }))
 }
 
-export function buildRecognitionSummary(logs: RecognitionLogEntry[]): RecognitionSummary {
+function isTimed(ms: number | null): ms is number {
+  // Pre-fix first prompts could have an uninitialized, zero reaction time.
+  return typeof ms === 'number' && Number.isFinite(ms) && ms > 0
+}
+
+export function isSkipped(log: RecognitionLogEntry) {
+  return !log.ok && log.input === '(skip)' && log.reactionMs == null
+}
+
+export function buildRecognitionSummary(logs: RecognitionLogEntry[], breakdown = buildSessionBreakdown(logs)): RecognitionSummary {
   const total = logs.length
   const correct = logs.filter((entry) => entry.ok).length
   const wrong = total - correct
   const times = logs
     .map((entry) => entry.reactionMs)
-    .filter((value): value is number => typeof value === 'number' && Number.isFinite(value))
-
-  const breakdown = buildSessionBreakdown(logs)
+    .filter(isTimed)
 
   return {
     total,
@@ -90,11 +97,11 @@ export function buildRecognitionSummary(logs: RecognitionLogEntry[]): Recognitio
     bestMs: times.length ? Math.min(...times) : null,
     worstMs: times.length ? Math.max(...times) : null,
     weakest: breakdown
-      .filter((item) => item.total >= 2 && item.accuracy < 100)
+      .filter((item) => item.wrong > 0)
       .sort((left, right) => left.accuracy - right.accuracy || right.averageMs - left.averageMs)
       .slice(0, 5),
     slowest: breakdown
-      .filter((item) => Number.isFinite(item.averageMs))
+      .filter((item) => item.bestMs !== null)
       .sort((left, right) => right.averageMs - left.averageMs)
       .slice(0, 5),
   }

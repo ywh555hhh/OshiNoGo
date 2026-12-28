@@ -1,53 +1,30 @@
 import type { KanaItem } from '@/types/training'
 
-export function randomPick<T>(items: T[], exclude?: T | null) {
-  if (!items.length) {
-    return null
+// A round is independent of the group size. Even a partial round has no duplicates.
+export function shuffleRound(pool: KanaItem[], previous?: KanaItem) {
+  const round = pool.slice()
+  for (let index = round.length - 1; index > 0; index -= 1) {
+    const swapIndex = Math.floor(Math.random() * (index + 1))
+    ;[round[index], round[swapIndex]] = [round[swapIndex], round[index]]
   }
 
-  if (items.length === 1) {
-    return items[0]
+  if (round.length > 1 && round[0] === previous) {
+    const swapIndex = 1 + Math.floor(Math.random() * (round.length - 1))
+    ;[round[0], round[swapIndex]] = [round[swapIndex], round[0]]
   }
-
-  let candidate: T
-  do {
-    candidate = items[Math.floor(Math.random() * items.length)]
-  } while (exclude && candidate === exclude)
-
-  return candidate
+  return round
 }
 
-export function buildRecSessionQueue(target: number, pool: KanaItem[]) {
-  const totalKana = pool.length
-  if (!totalKana) {
-    return []
+export function advanceRound(round: KanaItem[], pool: KanaItem[]) {
+  return round.length > 1 ? round.slice(1) : shuffleRound(pool, round[0])
+}
+
+// "换一个" postpones the current prompt within the remaining round without scoring it.
+export function deferQuestion(round: KanaItem[], lastScored?: string) {
+  if (round.length < 2) return round
+  // A change right at the start of a round must not bring back the last scored symbol.
+  if (round[1].kana === lastScored) {
+    return round.length > 2 ? [...round.slice(2), round[1], round[0]] : round
   }
-
-  const normalizedTarget = Number.isFinite(target) && target > 0 ? Math.round(target) : totalKana
-  const perKana = Math.floor(normalizedTarget / totalKana)
-  const extra = normalizedTarget % totalKana
-  const queue: number[] = []
-
-  for (let index = 0; index < totalKana; index += 1) {
-    for (let count = 0; count < perKana; count += 1) {
-      queue.push(index)
-    }
-  }
-
-  for (let index = 0; index < extra; index += 1) {
-    queue.push(Math.floor(Math.random() * totalKana))
-  }
-
-  if (!queue.length) {
-    for (let index = 0; index < totalKana; index += 1) {
-      queue.push(index)
-    }
-  }
-
-  for (let index = queue.length - 1; index > 0; index -= 1) {
-    const swapIndex = Math.floor(Math.random() * (index + 1))
-    ;[queue[index], queue[swapIndex]] = [queue[swapIndex], queue[index]]
-  }
-
-  return queue
+  return [...round.slice(1), round[0]]
 }

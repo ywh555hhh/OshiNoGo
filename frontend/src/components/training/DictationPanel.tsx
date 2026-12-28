@@ -1,10 +1,12 @@
 import { AlertTriangle, ChevronLeft, ChevronRight, Info, Keyboard, SkipForward, Volume2 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useState } from 'react'
 
 import { TRAINING_HINT_COPY } from '@/content/siteCopy'
+import { AnswerField } from '@/components/training/AnswerField'
 import { KanaFilterBar } from '@/components/training/KanaFilterBar'
 import { LogTable } from '@/components/training/LogTable'
 import { ScriptModeSwitch } from '@/components/training/ScriptModeSwitch'
+import { SessionSizeField } from '@/components/training/SessionSizeField'
 import { SessionSummaryDialog } from '@/components/training/SessionSummaryDialog'
 import { StatsBar } from '@/components/training/StatsBar'
 import { Button } from '@/components/ui/button'
@@ -13,7 +15,7 @@ import type { DictationPreferences } from '@/hooks/useAppPreferences'
 import { useDictationSession } from '@/hooks/useDictationSession'
 import { useSpeechCapability } from '@/hooks/useSpeechCapability'
 import { speakJapanese } from '@/lib/speech'
-import { cn, formatMs } from '@/lib/utils'
+import { formatMs } from '@/lib/utils'
 
 interface DictationPanelProps {
   preferences: DictationPreferences
@@ -22,71 +24,18 @@ interface DictationPanelProps {
 
 export function DictationPanel({ preferences, onPreferencesChange }: DictationPanelProps) {
   const {
-    activeSets,
-    answer,
-    current,
-    currentReview,
-    feedback,
-    lastSessionSummary,
-    lifetimeStats,
-    logPage,
-    pagedLogs,
-    playPrompt,
-    progress,
-    reactionMs,
-    scriptMode,
-    sessionReviews,
-    sessionSize,
-    stats,
-    statsLabel,
-    summaryOpen,
-    totalPages,
-    masteryReached,
-    nextQuestion,
-    setAnswer,
-    setLogPage,
-    setScriptMode,
-    setSessionSize,
-    setSummaryOpen,
-    skipQuestion,
-    startNewSession,
-    submitAnswer,
-    toggleKanaSet,
+    activeSets, current, feedback, finished, lastSessionSummary, lifetimeStats,
+    logPage, pagedLogs, pool, progress, reactionMs, reportOpen, scriptMode, seen,
+    sessionReviews, sessionSize, stats, totalPages, masteryReached,
+    setLogPage, setReportOpen, setScriptMode, setSessionSize,
+    startNewSession, submitAnswer, skipQuestion, toggleKanaSet,
+    changeQuestion,
   } = useDictationSession({ preferences, onPreferencesChange })
   const { capability, isUnsupported } = useSpeechCapability()
-  const inputRef = useRef<HTMLInputElement | null>(null)
   const [playbackFeedback, setPlaybackFeedback] = useState('')
-  const [sessionSizeInput, setSessionSizeInput] = useState(String(sessionSize))
-
-  useEffect(() => {
-    // 当底层 sessionSize 变化时同步到 UI
-    setSessionSizeInput(String(sessionSize))
-  }, [sessionSize])
-
-  useEffect(() => {
-    inputRef.current?.focus()
-  }, [current])
-
-  useEffect(() => {
-    if (!current) {
-      return
-    }
-
-    speakJapanese(current.kana)
-  }, [current])
-
-  const feedbackClassName = useMemo(
-    () =>
-      cn('min-h-6 text-sm', {
-        'text-emerald-600 dark:text-emerald-300': feedback.tone === 'success',
-        'text-rose-600 dark:text-rose-300': feedback.tone === 'error',
-        'text-muted-foreground': feedback.tone === 'info' || feedback.tone === 'idle',
-      }),
-    [feedback.tone],
-  )
 
   function playCurrentKana(): void {
-    const kana = playPrompt()
+    const kana = current?.kana
     if (!kana) {
       setPlaybackFeedback('当前没有可播放的题目，请先开始新一组。')
       return
@@ -98,12 +47,12 @@ export function DictationPanel({ preferences, onPreferencesChange }: DictationPa
 
   function startSession(): void {
     setPlaybackFeedback('')
-    startNewSession(sessionSize)
+    startNewSession()
   }
 
   function goToNextQuestion(): void {
     setPlaybackFeedback('')
-    nextQuestion(false)
+    changeQuestion()
   }
 
   function goToPreviousLogPage(): void {
@@ -163,79 +112,38 @@ export function DictationPanel({ preferences, onPreferencesChange }: DictationPa
           </div>
         </div>
 
-        <div className="space-y-3">
-          <label htmlFor="dic-input" className="text-sm font-medium text-muted-foreground">
-            写出假名
-          </label>
-          <div className="flex flex-col gap-3 sm:flex-row">
-            <input
-              id="dic-input"
-              ref={inputRef}
-              className="flex h-10 w-full rounded-full border border-input bg-background px-4 py-2 text-sm"
-              placeholder="例如：あ、か、し……"
-              autoComplete="off"
-              value={answer}
-              onChange={(event) => setAnswer(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  event.preventDefault()
-                  submitAnswer()
-                }
-              }}
-            />
-            <Button onClick={submitAnswer}>确认</Button>
-            <Button variant="outline" onClick={skipQuestion}>
-              跳过
-            </Button>
+        {finished ? (
+          <div className="flex items-center justify-center gap-3">
+            <Button variant="outline" onClick={() => setReportOpen(true)}>本组报告</Button>
+            <Button onClick={startSession}>再来一组</Button>
           </div>
-          <div className={feedbackClassName} aria-live="polite" role="status">
-            {feedback.message || '先播放，再输入。'}
-          </div>
-        </div>
+        ) : (
+          <AnswerField
+            key={current?.kana}
+            mode="dictation"
+            feedback={feedback}
+            onSubmit={submitAnswer}
+            onSkip={skipQuestion}
+          />
+        )}
 
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
           <div className="grid gap-3 rounded-[1.5rem] border bg-muted/20 p-4 sm:grid-cols-2">
             <RecentStat label="累计已答" value={`${lifetimeStats.total}`} />
             <RecentStat
               label="最近一组"
-              value={lastSessionSummary ? `${lastSessionSummary.accuracy.toFixed(1)}% · ${Math.round(lastSessionSummary.averageMs)} ms` : '还没有完整摘要'}
+              value={lastSessionSummary ? `${lastSessionSummary.accuracy.toFixed(1)}% · ${lastSessionSummary.averageMs ? Math.round(lastSessionSummary.averageMs) + ' ms' : '—'}` : '还没有完整摘要'}
             />
           </div>
 
           <div className="space-y-4 rounded-[1.75rem] border bg-background p-4">
-            <div className="space-y-2">
-              <label htmlFor="dic-session-size" className="text-sm font-medium text-muted-foreground">
-                本组题量
-              </label>
-              <input
-                id="dic-session-size"
-                type="number"
-                className="flex h-10 w-full rounded-full border border-input bg-background px-4 py-2 text-sm"
-                min={10}
-                max={500}
-                inputMode="numeric"
-                value={sessionSizeInput}
-                onChange={(event) => {
-                  const value = event.target.value
-                  setSessionSizeInput(value)
-
-                  const parsed = Number(value)
-                  if (Number.isInteger(parsed) && parsed >= 10 && parsed <= 500) {
-                    setSessionSize(parsed)
-                  }
-                }}
-                onBlur={() => {
-                  const parsed = Number(sessionSizeInput)
-                  if (!Number.isFinite(parsed)) {
-                    setSessionSizeInput(String(sessionSize))
-                    return
-                  }
-
-                  const clamped = Math.min(500, Math.max(10, Math.round(parsed)))
-                  setSessionSize(clamped)
-                }}
-              />
-            </div>
+            <SessionSizeField
+              id="dic-session-size"
+              size={preferences.sessionSize}
+              poolSize={pool.length}
+              started={stats.total > 0}
+              onChange={setSessionSize}
+            />
 
             <div className="rounded-2xl border border-dashed p-4 text-sm leading-6 text-muted-foreground">
               <div className="flex items-center gap-2 font-medium text-foreground">
@@ -253,11 +161,14 @@ export function DictationPanel({ preferences, onPreferencesChange }: DictationPa
               <Button className="flex-1" onClick={startSession}>
                 开始新一组
               </Button>
-              <Button variant="outline" onClick={goToNextQuestion}>
+              <Button variant="outline" onClick={goToNextQuestion} disabled={finished}>
                 <SkipForward className="h-4 w-4" />
                 换一个
               </Button>
             </div>
+            <Button variant="outline" className="w-full" onClick={() => setReportOpen(true)} disabled={!sessionReviews.length}>
+              查看训练报告
+            </Button>
           </div>
         </div>
       </section>
@@ -265,7 +176,7 @@ export function DictationPanel({ preferences, onPreferencesChange }: DictationPa
       <div className="grid gap-4 xl:grid-cols-2">
         <StatsBar
           title="当前组统计"
-          description={statsLabel}
+          coverage={`已出 ${seen} / ${pool.length} 个假名`}
           progress={progress}
           progressLabel={`本组进度：${stats.total}/${sessionSize} 题`}
           accuracy={stats.accuracy}
@@ -276,9 +187,6 @@ export function DictationPanel({ preferences, onPreferencesChange }: DictationPa
         />
         <StatsBar
           title="累计统计"
-          description="刷新后会恢复累计数据和最近一次训练摘要。"
-          progress={Math.min((lifetimeStats.total / 1000) * 100, 100)}
-          progressLabel={`累计练习：${lifetimeStats.total} 题`}
           accuracy={lifetimeStats.accuracy}
           averageMs={lifetimeStats.averageMs}
           total={lifetimeStats.total}
@@ -290,7 +198,7 @@ export function DictationPanel({ preferences, onPreferencesChange }: DictationPa
         <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <CardTitle>本组答题日志</CardTitle>
-            <CardDescription>听写结果、输入内容和反应时间都会记录在这里；一页 50 条，卡片内可以直接上下滑动查看。</CardDescription>
+            <CardDescription>最新在上 · 每页 50 题</CardDescription>
           </div>
           <div className="flex items-center gap-2">
             <Button variant="outline" size="sm" onClick={goToPreviousLogPage} disabled={logPage <= 1}>
@@ -304,11 +212,17 @@ export function DictationPanel({ preferences, onPreferencesChange }: DictationPa
           </div>
         </CardHeader>
         <CardContent>
-          <LogTable logs={pagedLogs} page={logPage} totalPages={totalPages} emptyMessage="这一组还没有听写记录，先播几题再来复盘。" />
+          <LogTable total={stats.total} logs={pagedLogs} page={logPage} totalPages={totalPages} emptyMessage="这一组还没有听写记录，先播几题再来复盘。" />
         </CardContent>
       </Card>
 
-      <SessionSummaryDialog open={summaryOpen} onOpenChange={setSummaryOpen} summary={currentReview} history={sessionReviews} />
+      <SessionSummaryDialog
+        mode="dictation"
+        open={reportOpen}
+        onOpenChange={setReportOpen}
+        history={sessionReviews}
+        onRestart={finished ? startSession : undefined}
+      />
     </div>
   )
 }
