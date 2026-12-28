@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { KANA } from '@/data/kana'
 import { getActiveKanaPool, toggleKanaSetSelection, type KanaMode } from '@/domain/kana'
 import { advanceRound, deferQuestion, shuffleRound } from '@/domain/queue'
+import { sessionMistakes } from '@/domain/review'
 import { buildRecognitionSummary, buildSessionBreakdown, createAggregateStats, hasMetMasteryTarget } from '@/domain/stats'
 import { appendSessionReview, mergeLifetimeStats, type DictationPreferences } from '@/hooks/useAppPreferences'
 import { clamp, now } from '@/lib/utils'
@@ -52,6 +53,7 @@ export function useKanaSession<T extends DictationPreferences>(
     return createAggregateStats(logs.length, logs.filter((log) => log.ok).length, times)
   }, [logs])
   const seen = useMemo(() => new Set(logs.map((log) => log.kana)).size, [logs])
+  const mistakes = useMemo(() => sessionMistakes(logs), [logs])
   const lifetimeStats = createAggregateStats(lifetime.total, lifetime.correct, lifetime.times)
   const totalPages = Math.max(1, Math.ceil(logs.length / LOG_PAGE_SIZE))
   const pagedLogs = logs.slice((logPage - 1) * LOG_PAGE_SIZE, logPage * LOG_PAGE_SIZE)
@@ -145,14 +147,14 @@ export function useKanaSession<T extends DictationPreferences>(
       timer.current = null
       setRound(advanceRound(round, pool))
       setReactionMs(0)
-      if (mode === 'recognition') setFeedback({ tone: 'idle', message: '' })
+      if (mode === 'recognition' || (!ok && !skipped)) setFeedback({ tone: 'idle', message: '' })
     }
     if (skipped && mode === 'dictation') advance()
     else timer.current = window.setTimeout(advance, skipped ? 120 : 360)
   }
 
   return {
-    activeSets, current, feedback, finished, lifetimeStats, logPage, pagedLogs, pool, reactionMs,
+    activeSets, current, feedback, finished, lifetimeStats, logPage, mistakes, pagedLogs, pool, reactionMs,
     reportOpen, scriptMode, seen, sessionReviews, sessionSize, stats, totalPages,
     lastSessionSummary: preferences.lastSessionSummary,
     progress: (logs.length / sessionSize) * 100,

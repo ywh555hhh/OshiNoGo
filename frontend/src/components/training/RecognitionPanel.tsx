@@ -5,6 +5,7 @@ import { TRAINING_HINT_COPY } from '@/content/siteCopy'
 import { AnswerField } from '@/components/training/AnswerField'
 import { KanaFilterBar } from '@/components/training/KanaFilterBar'
 import { LogTable } from '@/components/training/LogTable'
+import { RecentMistakes } from '@/components/training/RecentMistakes'
 import { ScriptModeSwitch } from '@/components/training/ScriptModeSwitch'
 import { SessionSizeField } from '@/components/training/SessionSizeField'
 import { SessionSummaryDialog } from '@/components/training/SessionSummaryDialog'
@@ -37,7 +38,7 @@ const FEEDBACK_MODE_COPY: Record<RecognitionAnswerFeedbackMode, { label: string;
 export function RecognitionPanel({ preferences, onPreferencesChange }: RecognitionPanelProps) {
   const {
     activeSets, current, feedback, finished, lastSessionSummary, lifetimeStats,
-    logPage, pagedLogs, pool, progress, reactionMs, reportOpen, scriptMode, seen,
+    logPage, mistakes, pagedLogs, pool, progress, reactionMs, reportOpen, scriptMode, seen,
     sessionReviews, sessionSize, stats, totalPages, masteryReached,
     setLogPage, setReportOpen, setScriptMode, setSessionSize,
     startNewSession, submitAnswer, skipQuestion, toggleKanaSet,
@@ -146,10 +147,11 @@ export function RecognitionPanel({ preferences, onPreferencesChange }: Recogniti
           </div>
         ) : null}
 
-        <div className="rounded-[1.75rem] border bg-muted/30 p-6 text-center sm:p-8">
+        <div className="relative rounded-[1.75rem] border bg-muted/30 p-6 text-center sm:p-8">
           <div className="text-xs uppercase tracking-[0.3em] text-muted-foreground">current kana</div>
           <div className="mt-4 text-[4rem] font-semibold leading-none sm:text-[5.5rem]">{current?.kana ?? '—'}</div>
           <div className="mt-4 text-sm text-muted-foreground">当前反应计时：{formatMs(reactionMs)} ms</div>
+          <RecentMistakes key={mistakes.length} mode="recognition" mistakes={mistakes} />
         </div>
 
         {finished ? (

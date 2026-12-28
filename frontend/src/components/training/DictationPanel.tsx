@@ -5,6 +5,7 @@ import { TRAINING_HINT_COPY } from '@/content/siteCopy'
 import { AnswerField } from '@/components/training/AnswerField'
 import { KanaFilterBar } from '@/components/training/KanaFilterBar'
 import { LogTable } from '@/components/training/LogTable'
+import { RecentMistakes } from '@/components/training/RecentMistakes'
 import { ScriptModeSwitch } from '@/components/training/ScriptModeSwitch'
 import { SessionSizeField } from '@/components/training/SessionSizeField'
 import { SessionSummaryDialog } from '@/components/training/SessionSummaryDialog'
@@ -25,7 +26,7 @@ interface DictationPanelProps {
 export function DictationPanel({ preferences, onPreferencesChange }: DictationPanelProps) {
   const {
     activeSets, current, feedback, finished, lastSessionSummary, lifetimeStats,
-    logPage, pagedLogs, pool, progress, reactionMs, reportOpen, scriptMode, seen,
+    logPage, mistakes, pagedLogs, pool, progress, reactionMs, reportOpen, scriptMode, seen,
     sessionReviews, sessionSize, stats, totalPages, masteryReached,
     setLogPage, setReportOpen, setScriptMode, setSessionSize,
     startNewSession, submitAnswer, skipQuestion, toggleKanaSet,
@@ -98,7 +99,7 @@ export function DictationPanel({ preferences, onPreferencesChange }: DictationPa
           </div>
         </div>
 
-        <div className="rounded-[1.75rem] border bg-muted/30 p-6 text-center sm:p-8">
+        <div className="relative rounded-[1.75rem] border bg-muted/30 p-6 text-center sm:p-8">
           <div className="text-xs uppercase tracking-[0.3em] text-muted-foreground">listen and write</div>
           <div className="mt-4 flex justify-center">
             <Button size="lg" className="rounded-full px-8" onClick={playCurrentKana} disabled={isUnsupported}>
@@ -110,6 +111,7 @@ export function DictationPanel({ preferences, onPreferencesChange }: DictationPa
           <div className="mt-2 min-h-6 text-sm text-muted-foreground" aria-live="polite" role="status">
             {playbackFeedback || '进入新题时会自动播放；如果没听清，可以手动重播。'}
           </div>
+          <RecentMistakes key={mistakes.length} mode="dictation" mistakes={mistakes} />
         </div>
 
         {finished ? (

@@ -39,7 +39,7 @@ try {
   const { KANA } = await server.ssrLoadModule('/src/data/kana.ts')
   const { getActiveKanaPool, checkInput } = await server.ssrLoadModule('/src/domain/kana.ts')
   const { shuffleRound, advanceRound, deferQuestion } = await server.ssrLoadModule('/src/domain/queue.ts')
-  const { reviewInsights } = await server.ssrLoadModule('/src/domain/review.ts')
+  const { reviewInsights, compareMistake, sessionMistakes } = await server.ssrLoadModule('/src/domain/review.ts')
   assert.equal(KANA.length, 208)
   assert.equal(new Set(KANA.map((item) => item.kana)).size, 208)
   const sets = ['seion', 'dakuon', 'handakuon', 'youon']
@@ -109,6 +109,23 @@ try {
   assert.equal(repeated.errors[0].count, 2)
   assert.equal(repeated.errors[0].latest.input, 'ka')
   console.log('Reports, skips, and legacy data passed')
+
+  // Most recent first, with original question numbers even after correct or skipped questions.
+  const laterError = { ...logs[1], input: 'ji' }
+  const history = sessionMistakes([logs[0], laterError, ...logs])
+  assert.deepEqual(history.map(({ question, log }) => [question, log.input]), [[5, 'ji'], [3, 'ki']])
+  assert.equal(sessionMistakes([logs[0], logs[2]]).length, 0)
+  assert.deepEqual(compareMistake(laterError, 'recognition'), {
+    prompt: 'い', answer: 'i', match: 'じ / ぢ', sameReading: false,
+  })
+  assert.equal(compareMistake({ ...laterError, kana: 'イ', input: 'zu' }, 'recognition').match, 'ズ / ヅ')
+  assert.equal(compareMistake({ ...laterError, input: 'しゃ' }, 'dictation').match, 'sha')
+  assert.equal(compareMistake({ ...laterError, input: 'イ' }, 'dictation').sameReading, true)
+  const last = { kana: 'え', romaji: 'e', ok: false, input: 'i', reactionMs: 500 }
+  const final = reviewInsights({ ...review, total: 6, logs: [last, laterError, ...logs] })
+  assert.equal(final.errors[0].latest.kana, 'え')
+  assert.equal(final.errors[1].count, 2)
+  console.log('Live mistake history, alternate readings and final question passed')
 
   if (process.argv.includes('--selftest')) {
     const subset = KANA.slice(0, 3)
